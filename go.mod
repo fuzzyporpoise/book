@@ -13,7 +13,7 @@ require (
 	github.com/urfave/cli/v3 v3.14.0
 	go.fuzzyporpoise.dev/gofiglet v0.4.0
 	go.fuzzyporpoise.dev/tint v0.3.0
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.63.0
 )
 
 require (
