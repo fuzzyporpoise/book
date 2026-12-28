@@ -35,6 +35,33 @@ func OpenURL(url string) error {
 	}
 }
 
+// OpenURLs opens each URL in the default browser. A failure on one URL does not
+// abort the rest: every URL is attempted and the failures are aggregated with
+// errors.Join so the caller can report them all at once. On macOS the URLs are
+// passed to a single `open` invocation (the platform accepts several at once);
+// other platforms launch one process per URL.
+func OpenURLs(urls []string) error {
+	if len(urls) == 0 {
+		return nil
+	}
+
+	if runtime.GOOS == "darwin" {
+		if err := exec.Command("open", urls...).Start(); err == nil {
+			return nil
+		}
+		// Fall through to per-URL launches so a single bad argument (for
+		// example a malformed URL) does not fail the whole batch.
+	}
+
+	var errs []error
+	for _, url := range urls {
+		if err := OpenURL(url); err != nil {
+			errs = append(errs, fmt.Errorf("open %s: %w", url, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // WebsiteTitle fetches and extracts the page title from a URL. The request is
 // bound to ctx and capped at 10 seconds.
 func WebsiteTitle(ctx context.Context, url string) (string, error) {

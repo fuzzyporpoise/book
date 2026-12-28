@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -393,5 +394,143 @@ func TestTitleError(t *testing.T) {
 	other := errors.New("boom")
 	if got := titleError(other); got.Error() != "boom" {
 		t.Errorf("titleError(other) = %q, want the error unchanged", got)
+	}
+}
+
+func TestAddAndRemoveGroupPreservesOtherTags(t *testing.T) {
+	config := testConfig(t)
+	bs := seedShelf(t, config, "dev", "docs")
+	if err := addMark(context.Background(), bs, "https://example.com", "go,cli", "dev", "docs", "Example", config); err != nil {
+		t.Fatalf("addMark error: %v", err)
+	}
+	bs = loadShelves(t, config)
+	mark := testShelf(t, bs, "dev").Collection("docs").Marks[0]
+
+	if err := addGroup(bs, "research", mark.ID); err != nil {
+		t.Fatalf("addGroup error: %v", err)
+	}
+	bs = loadShelves(t, config)
+	mark = testShelf(t, bs, "dev").Collection("docs").Marks[0]
+	if !slices.Contains(mark.Tags, "group:research") {
+		t.Fatalf("Tags = %v, want to contain group:research", mark.Tags)
+	}
+	if !slices.Contains(mark.Tags, "go") || !slices.Contains(mark.Tags, "cli") {
+		t.Fatalf("Tags = %v, ordinary tags were dropped by addGroup", mark.Tags)
+	}
+
+	// A second group must not disturb the first.
+	if err := addGroup(bs, "reading", mark.ID); err != nil {
+		t.Fatalf("addGroup error: %v", err)
+	}
+	bs = loadShelves(t, config)
+	mark = testShelf(t, bs, "dev").Collection("docs").Marks[0]
+	if !slices.Contains(mark.Tags, "group:research") || !slices.Contains(mark.Tags, "group:reading") {
+		t.Fatalf("Tags = %v, want both groups", mark.Tags)
+	}
+
+	// Removing one group leaves the other and the ordinary tags intact.
+	if err := removeGroup(bs, "research", mark.ID); err != nil {
+		t.Fatalf("removeGroup error: %v", err)
+	}
+	bs = loadShelves(t, config)
+	mark = testShelf(t, bs, "dev").Collection("docs").Marks[0]
+	if slices.Contains(mark.Tags, "group:research") {
+		t.Fatalf("Tags = %v, group:research should be gone", mark.Tags)
+	}
+	if !slices.Contains(mark.Tags, "group:reading") || !slices.Contains(mark.Tags, "go") {
+		t.Fatalf("Tags = %v, removeGroup dropped unrelated tags", mark.Tags)
+	}
+}
+
+func TestGroupRequiresFlags(t *testing.T) {
+	config := testConfig(t)
+	bs := seedShelf(t, config, "dev", "docs")
+
+	if err := addGroup(bs, "", "id"); err == nil {
+		t.Error("addGroup with empty name: expected error")
+	}
+	if err := addGroup(bs, "research", ""); err == nil {
+		t.Error("addGroup with empty id: expected error")
+	}
+	if err := removeGroup(bs, "research", ""); err == nil {
+		t.Error("removeGroup with empty id: expected error")
+	}
+}
+
+func TestGroupMissingMark(t *testing.T) {
+	config := testConfig(t)
+	bs := seedShelf(t, config, "dev", "docs")
+
+	if err := addGroup(bs, "research", "nope"); err == nil {
+		t.Error("addGroup with missing mark: expected error")
+	}
+	if err := removeGroup(bs, "research", "nope"); err == nil {
+		t.Error("removeGroup with missing mark: expected error")
+	}
+}
+
+func TestOpenGroupConfirmationThreshold(t *testing.T) {
+	config := testConfig(t)
+	bs := seedShelf(t, config, "dev", "docs")
+
+	// Seed more than the threshold worth of members into one group.
+	for i := 0; i < groupOpenConfirmThreshold+1; i++ {
+		url := fmt.Sprintf("https://example.com/%d", i)
+		if err := addMark(context.Background(), bs, url, "group:big", "dev", "docs", fmt.Sprintf("Mark %d", i), config); err != nil {
+			t.Fatalf("addMark error: %v", err)
+		}
+	}
+	bs = loadShelves(t, config)
+
+	cache := &indexCache{}
+	defer func() { _ = cache.close() }()
+
+	// Without --yes the large group is refused before any launch.
+	err := openGroup(cache, bs, "big", false, false, config)
+	if err == nil {
+		t.Fatal("openGroup on a large group without --yes: expected error")
+	}
+	if !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("error %q should mention --yes", err)
+	}
+
+	// --print bypasses the threshold and the launch entirely.
+	if err := openGroup(cache, bs, "big", true, false, config); err != nil {
+		t.Fatalf("openGroup --print error: %v", err)
+	}
+}
+
+func TestOpenGroupMissing(t *testing.T) {
+	config := testConfig(t)
+	bs := seedShelf(t, config, "dev", "docs")
+
+	cache := &indexCache{}
+	defer func() { _ = cache.close() }()
+
+	if err := openGroup(cache, bs, "ghost", true, false, config); err == nil {
+		t.Error("openGroup on an empty group: expected error")
+	}
+	if err := openGroup(cache, bs, "", true, false, config); err == nil {
+		t.Error("openGroup with empty name: expected error")
+	}
+}
+
+func TestGroupsListing(t *testing.T) {
+	config := testConfig(t)
+	bs := seedShelf(t, config, "dev", "docs")
+	if err := addMark(context.Background(), bs, "https://a.dev", "group:research,go", "dev", "docs", "A", config); err != nil {
+		t.Fatalf("addMark error: %v", err)
+	}
+	if err := addMark(context.Background(), bs, "https://b.dev", "group:research,group:reading", "dev", "docs", "B", config); err != nil {
+		t.Fatalf("addMark error: %v", err)
+	}
+
+	cache := &indexCache{}
+	defer func() { _ = cache.close() }()
+
+	for _, format := range []string{"", "json", "toml"} {
+		if err := groups(cache, bs, format, config); err != nil {
+			t.Fatalf("groups(%q) error: %v", format, err)
+		}
 	}
 }

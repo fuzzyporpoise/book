@@ -80,6 +80,9 @@ func Main() {
 	var trash bool
 	var retentionDays int
 	var fix bool
+	var groupName string
+	var groupPrint bool
+	var groupYes bool
 
 	cmd := &cli.Command{
 		Name:                  "book",
@@ -205,7 +208,8 @@ func Main() {
 			isSearch := cmd.Args().First() == "mark" && cmd.Args().Get(1) == "search"
 			needsCatalog := cmd.Args().First() == "shelf" ||
 				cmd.Args().First() == "collection" ||
-				cmd.Args().First() == "mark"
+				cmd.Args().First() == "mark" ||
+				cmd.Args().First() == "group"
 			if cmd.Args().Len() > 1 && needsCatalog && !isSearch {
 				if err := loadCatalog(&bookShelves, config.Config, config.Interactive); err != nil {
 					return ctx, cli.Exit(config.StyledError(err), 1)
@@ -568,6 +572,95 @@ func Main() {
 						},
 						Action: func(ctx context.Context, cmd *cli.Command) error {
 							if err := restoreMark(&bookShelves, restoreID, shelf, collection, restoreURL); err != nil {
+								return cli.Exit(config.StyledError(err), 1)
+							}
+							return nil
+						},
+					},
+				},
+			},
+			{
+				Name:  "group",
+				Usage: "recall named sets of bookmarks (tag-backed tab groups)",
+				Commands: []*cli.Command{
+					{
+						Name:    "list",
+						Usage:   "list tab groups with member counts",
+						Aliases: []string{"ls"},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							if err := groups(cache, &bookShelves, format, config); err != nil {
+								return cli.Exit(config.StyledError(err), 1)
+							}
+							return nil
+						},
+					},
+					{
+						Name:  "add",
+						Usage: "add a mark to a tab group",
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:        "name",
+								Usage:       "name of the tab group",
+								Destination: &groupName,
+							},
+							&cli.StringFlag{
+								Name:        "id",
+								Usage:       "catalog_id of the mark to add",
+								Destination: &markID,
+							},
+						},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							if err := addGroup(&bookShelves, groupName, markID); err != nil {
+								return cli.Exit(config.StyledError(err), 1)
+							}
+							return nil
+						},
+					},
+					{
+						Name:    "remove",
+						Usage:   "remove a mark from a tab group",
+						Aliases: []string{"rm"},
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:        "name",
+								Usage:       "name of the tab group",
+								Destination: &groupName,
+							},
+							&cli.StringFlag{
+								Name:        "id",
+								Usage:       "catalog_id of the mark to remove",
+								Destination: &markID,
+							},
+						},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							if err := removeGroup(&bookShelves, groupName, markID); err != nil {
+								return cli.Exit(config.StyledError(err), 1)
+							}
+							return nil
+						},
+					},
+					{
+						Name:  "open",
+						Usage: "open every member URL of a tab group",
+						Flags: []cli.Flag{
+							&cli.StringFlag{
+								Name:        "name",
+								Usage:       "name of the tab group to open",
+								Destination: &groupName,
+							},
+							&cli.BoolFlag{
+								Name:        "print",
+								Usage:       "print member URLs without launching a browser",
+								Destination: &groupPrint,
+							},
+							&cli.BoolFlag{
+								Name:        "yes",
+								Usage:       "skip the confirmation prompt for large groups",
+								Destination: &groupYes,
+							},
+						},
+						Action: func(ctx context.Context, cmd *cli.Command) error {
+							if err := openGroup(cache, &bookShelves, groupName, groupPrint, groupYes, config); err != nil {
 								return cli.Exit(config.StyledError(err), 1)
 							}
 							return nil

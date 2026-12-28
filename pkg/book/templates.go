@@ -52,4 +52,8 @@ var DefaultViewTemplates = map[string]ViewTemplate{
 	"mark-edit":   markTemplate("To edit mark:"),
 	"mark-get":    markTemplate("To open mark:"),
 	"mark-delete": markTemplate("To delete mark:"),
+
+	"group-list":       {ListTitle: "Your tab groups:"},
+	"group-open":       {PrimaryTitle: "Opening group:", ListTitle: "With the list of URLs:"},
+	"group-membership": {PrimaryTitle: "Group:", SecondaryTitle: "With mark:"},
 }

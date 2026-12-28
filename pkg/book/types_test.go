@@ -988,3 +988,135 @@ func TestMarshalCatalog(t *testing.T) {
 		})
 	}
 }
+
+func TestTabGroupTagHelpers(t *testing.T) {
+	tests := []struct {
+		name     string
+		tag      string
+		wantIs   bool
+		wantName string
+	}{
+		{name: "group tag", tag: "group:research", wantIs: true, wantName: "research"},
+		{name: "bare prefix", tag: "group:", wantIs: true, wantName: ""},
+		{name: "ordinary tag", tag: "go", wantIs: false, wantName: ""},
+		{name: "prefix substring", tag: "mygroup:research", wantIs: false, wantName: ""},
+		{name: "empty", tag: "", wantIs: false, wantName: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsTabGroupTag(tt.tag); got != tt.wantIs {
+				t.Errorf("IsTabGroupTag(%q) = %v, want %v", tt.tag, got, tt.wantIs)
+			}
+			if got := TabGroupName(tt.tag); got != tt.wantName {
+				t.Errorf("TabGroupName(%q) = %q, want %q", tt.tag, got, tt.wantName)
+			}
+		})
+	}
+}
+
+func TestTabGroupTag(t *testing.T) {
+	if got := TabGroupTag("research"); got != "group:research" {
+		t.Errorf("TabGroupTag(research) = %q, want group:research", got)
+	}
+	if got := TabGroupTag(""); got != "" {
+		t.Errorf("TabGroupTag(\"\") = %q, want empty", got)
+	}
+}
+
+func TestTabGroupNames(t *testing.T) {
+	tests := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{name: "none", in: []string{"go", "cli"}, want: []string{}},
+		{name: "dedup and sort", in: []string{"group:b", "go", "group:a", "group:b"}, want: []string{"a", "b"}},
+		{name: "bare prefix ignored", in: []string{"group:", "group:x"}, want: []string{"x"}},
+		{name: "empty", in: nil, want: []string{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := TabGroupNames(tt.in)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("TabGroupNames(%v) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAddTabGroup(t *testing.T) {
+	tests := []struct {
+		name  string
+		tags  []string
+		group string
+		want  []string
+	}{
+		{name: "adds to empty", tags: nil, group: "research", want: []string{"group:research"}},
+		{name: "preserves ordinary tags", tags: []string{"go", "cli"}, group: "research", want: []string{"go", "cli", "group:research"}},
+		{name: "preserves other groups", tags: []string{"group:other"}, group: "research", want: []string{"group:other", "group:research"}},
+		{name: "idempotent", tags: []string{"group:research"}, group: "research", want: []string{"group:research"}},
+		{name: "empty group no-op", tags: []string{"go"}, group: "", want: []string{"go"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := AddTabGroup(tt.tags, tt.group)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("AddTabGroup(%v, %q) = %v, want %v", tt.tags, tt.group, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRemoveTabGroup(t *testing.T) {
+	tests := []struct {
+		name  string
+		tags  []string
+		group string
+		want  []string
+	}{
+		{name: "removes only target", tags: []string{"go", "group:research", "group:other"}, group: "research", want: []string{"go", "group:other"}},
+		{name: "missing is no-op", tags: []string{"go"}, group: "research", want: []string{"go"}},
+		{name: "empty group no-op", tags: []string{"go"}, group: "", want: []string{"go"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := RemoveTabGroup(tt.tags, tt.group)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("RemoveTabGroup(%v, %q) = %v, want %v", tt.tags, tt.group, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRemoveTabGroupDoesNotMutateInput(t *testing.T) {
+	tags := []string{"go", "group:research"}
+	_ = RemoveTabGroup(tags, "research")
+	if !slices.Equal(tags, []string{"go", "group:research"}) {
+		t.Errorf("RemoveTabGroup mutated its input: %v", tags)
+	}
+}
+
+func TestStripTabGroups(t *testing.T) {
+	tests := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{name: "strips all groups", in: []string{"go", "group:a", "group:b", "cli"}, want: []string{"go", "cli"}},
+		{name: "none", in: []string{"go"}, want: []string{"go"}},
+		{name: "empty", in: nil, want: []string{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := StripTabGroups(tt.in)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("StripTabGroups(%v) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
+	}
+}
