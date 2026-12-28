@@ -316,6 +316,89 @@ func (ix *Index) ShelfNames() ([]string, error) {
 	return names, rows.Err()
 }
 
+// TagNames returns the distinct tags carried by non-deleted marks, sorted.
+// When prefix is non-empty only tags with that prefix are returned.
+func (ix *Index) TagNames(prefix string) ([]string, error) {
+	query := `
+		SELECT DISTINCT t.tag
+		FROM tags t
+		JOIN marks m ON m.catalog_id = t.mark_id
+		WHERE m.deleted_at = ''`
+	args := []any{}
+	if prefix != "" {
+		query += " AND t.tag LIKE ? ESCAPE '\\'"
+		args = append(args, escapeLike(prefix)+"%")
+	}
+	query += " ORDER BY t.tag"
+
+	rows, err := ix.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+
+// TagCount is a tag paired with the number of non-deleted marks carrying it.
+type TagCount struct {
+	Tag   string `json:"tag" toml:"tag"`
+	Count int    `json:"count" toml:"count"`
+}
+
+// TagCountList wraps a slice of TagCount so it can be serialized as TOML, which
+// requires a top-level map or struct.
+type TagCountList struct {
+	Tags []TagCount `json:"tags" toml:"tags"`
+}
+
+// TagCounts returns the distinct tags carried by non-deleted marks with their
+// member counts, sorted by tag. When prefix is non-empty only tags with that
+// prefix are counted.
+func (ix *Index) TagCounts(prefix string) ([]TagCount, error) {
+	query := `
+		SELECT t.tag, COUNT(DISTINCT m.catalog_id)
+		FROM tags t
+		JOIN marks m ON m.catalog_id = t.mark_id
+		WHERE m.deleted_at = ''`
+	args := []any{}
+	if prefix != "" {
+		query += " AND t.tag LIKE ? ESCAPE '\\'"
+		args = append(args, escapeLike(prefix)+"%")
+	}
+	query += " GROUP BY t.tag ORDER BY t.tag"
+
+	rows, err := ix.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var counts []TagCount
+	for rows.Next() {
+		var tc TagCount
+		if err := rows.Scan(&tc.Tag, &tc.Count); err != nil {
+			return nil, err
+		}
+		counts = append(counts, tc)
+	}
+	return counts, rows.Err()
+}
+
+// escapeLike escapes the LIKE wildcards in s so a literal prefix is matched.
+func escapeLike(s string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(s)
+}
+
 // CollectionNames returns the names of all collections in a shelf, sorted.
 func (ix *Index) CollectionNames(shelfName string) ([]string, error) {
 	var exists bool

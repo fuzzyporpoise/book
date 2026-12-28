@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -152,5 +153,29 @@ func TestWebsiteTitleWithClientNilFallsBackToDefault(t *testing.T) {
 	}
 	if gotTitle != "Default Client" {
 		t.Errorf("title = %q, want %q", gotTitle, "Default Client")
+	}
+}
+
+func TestOpenURLsEmpty(t *testing.T) {
+	if err := OpenURLs(nil); err != nil {
+		t.Fatalf("OpenURLs(nil) = %v, want nil", err)
+	}
+	if err := OpenURLs([]string{}); err != nil {
+		t.Fatalf("OpenURLs([]) = %v, want nil", err)
+	}
+}
+
+// TestOpenURLsAggregatesFailures points the launcher at a nonexistent binary so
+// every launch fails, then checks that OpenURLs attempts each URL and reports
+// the failures together rather than aborting on the first one.
+func TestOpenURLsAggregatesFailures(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	err := OpenURLs([]string{"https://a.dev", "https://b.dev"})
+	if err == nil {
+		t.Fatal("OpenURLs with an unreachable launcher = nil, want error")
+	}
+	if !strings.Contains(err.Error(), "https://a.dev") || !strings.Contains(err.Error(), "https://b.dev") {
+		t.Fatalf("OpenURLs error %q does not mention both URLs", err)
 	}
 }

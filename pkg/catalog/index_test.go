@@ -541,3 +541,117 @@ func TestDeletedMarks(t *testing.T) {
 		t.Fatalf("DeletedMarks(other) = %+v, want empty", filtered)
 	}
 }
+
+func TestTagNamesAndCounts(t *testing.T) {
+	paths := testPaths(t)
+	ix, err := OpenIndex(paths)
+	if err != nil {
+		t.Fatalf("OpenIndex: %v", err)
+	}
+	defer func() { _ = ix.Close() }()
+
+	v2 := 2
+	s := &book.Shelf{
+		SchemaVersion: &v2,
+		ID:            book.GenerateShelfID("work"),
+		Name:          "work",
+		Collections: map[string]*book.Collection{
+			"golang": {
+				ID:   book.GenerateCollectionID("work", "golang"),
+				Name: "golang",
+				Marks: []*book.Mark{
+					{ID: book.GenerateID("https://a.dev"), Title: "A", URL: "https://a.dev", Tags: []string{"group:research", "go"}},
+					{ID: book.GenerateID("https://b.dev"), Title: "B", URL: "https://b.dev", Tags: []string{"group:research", "group:reading"}},
+					{ID: book.GenerateID("https://c.dev"), Title: "C", URL: "https://c.dev", Tags: []string{"group:reading"}, DeletedAt: "2026-01-01T00:00:00Z"},
+				},
+			},
+		},
+	}
+	writeShelfFile(t, paths, s)
+	if err := ix.UpsertShelf(s); err != nil {
+		t.Fatalf("UpsertShelf: %v", err)
+	}
+
+	names, err := ix.TagNames("")
+	if err != nil {
+		t.Fatalf("TagNames: %v", err)
+	}
+	want := []string{"go", "group:reading", "group:research"}
+	if len(names) != len(want) {
+		t.Fatalf("TagNames = %v, want %v", names, want)
+	}
+	for i := range want {
+		if names[i] != want[i] {
+			t.Fatalf("TagNames = %v, want %v", names, want)
+		}
+	}
+
+	prefixed, err := ix.TagNames("group:")
+	if err != nil {
+		t.Fatalf("TagNames(group:): %v", err)
+	}
+	if len(prefixed) != 2 || prefixed[0] != "group:reading" || prefixed[1] != "group:research" {
+		t.Fatalf("TagNames(group:) = %v, want [group:reading group:research]", prefixed)
+	}
+
+	counts, err := ix.TagCounts("group:")
+	if err != nil {
+		t.Fatalf("TagCounts: %v", err)
+	}
+	if len(counts) != 2 {
+		t.Fatalf("TagCounts = %v, want 2 entries", counts)
+	}
+	byTag := map[string]int{}
+	for _, tc := range counts {
+		byTag[tc.Tag] = tc.Count
+	}
+	if byTag["group:research"] != 2 || byTag["group:reading"] != 1 {
+		t.Fatalf("TagCounts = %v, want research=2 reading=1 (deleted mark excluded)", counts)
+	}
+}
+
+func TestTagNamesLikeEscaping(t *testing.T) {
+	paths := testPaths(t)
+	ix, err := OpenIndex(paths)
+	if err != nil {
+		t.Fatalf("OpenIndex: %v", err)
+	}
+	defer func() { _ = ix.Close() }()
+
+	v2 := 2
+	s := &book.Shelf{
+		SchemaVersion: &v2,
+		ID:            book.GenerateShelfID("work"),
+		Name:          "work",
+		Collections: map[string]*book.Collection{
+			"golang": {
+				ID:   book.GenerateCollectionID("work", "golang"),
+				Name: "golang",
+				Marks: []*book.Mark{
+					{ID: book.GenerateID("https://a.dev"), Title: "A", URL: "https://a.dev", Tags: []string{"100%done", "group:x"}},
+				},
+			},
+		},
+	}
+	writeShelfFile(t, paths, s)
+	if err := ix.UpsertShelf(s); err != nil {
+		t.Fatalf("UpsertShelf: %v", err)
+	}
+
+	// A literal '%' prefix must not act as a wildcard.
+	names, err := ix.TagNames("100%")
+	if err != nil {
+		t.Fatalf("TagNames: %v", err)
+	}
+	if len(names) != 1 || names[0] != "100%done" {
+		t.Fatalf("TagNames(100%%) = %v, want [100%%done]", names)
+	}
+
+	none, err := ix.TagNames("100_")
+	if err != nil {
+		t.Fatalf("TagNames: %v", err)
+	}
+	if len(none) != 0 {
+		t.Fatalf("TagNames(100_) = %v, want empty (underscore must be literal)", none)
+	}
+}

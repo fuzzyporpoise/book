@@ -103,6 +103,23 @@ go build .
    book mark get --id <catalog_id> --format json
    ```
 
+5. **Group bookmarks into recallable tab groups:**
+
+   A tab group is a named set of bookmarks you can reopen in one command, like
+   browser tab groups. Groups are global: a group can span shelves and
+   collections.
+
+   ```bash
+   book group add --name research --id <catalog_id>
+   book group list
+   book group open --name research
+   book group remove --name research --id <catalog_id>
+   ```
+
+   `group open` prints every member URL before launching a browser, and asks for
+   confirmation past a threshold unless you pass `--yes`. Use `--print` for a
+   dry run that opens nothing.
+
 ## How It Works
 
 Bookmarks are stored as plain TOML files — one file per shelf. This makes them human-readable, diff-friendly, and safe to version in git.
@@ -143,6 +160,7 @@ collection_desc = "language and framework docs"
 - Optional RFC3339 timestamps (`created_at`, `updated_at`, `deleted_at`) track each entity's lifecycle; `deleted_at` marks a soft-deleted mark.
 - `mark remove` soft-deletes by setting `deleted_at`; the mark is hidden from `list`/`get`/`search` until `book gc` purges it or `mark restore` brings it back.
 - `schema_version` is the on-disk data format version (`2`), independent of the tool's release version (v1.x). `book migrate` upgrades older v1 files in place.
+- Tab groups are plain mark tags carrying the reserved `group:` prefix (for example `group:research`). There is no separate group entity, so membership self-cleans when a mark is deleted, and `group add`/`group rm` mutate only the prefixed tag, leaving every other tag intact.
 
 ## Commands
 
@@ -161,6 +179,10 @@ collection_desc = "language and framework docs"
 | `mark search <query>` | Full-text search by title, URL, or tags |
 | `mark remove --id <id> --confirm` | Soft-delete a bookmark (falls back to TUI when `--interactive`) |
 | `mark restore` | Restore a soft-deleted bookmark (`--id`, or `--shelf`/`--collection`/`--url`) |
+| `group list` | List tab groups with non-deleted member counts (`--format json\|toml`) |
+| `group add --name <group> --id <id>` | Add a mark to a tab group |
+| `group remove --name <group> --id <id>` | Remove a mark from a tab group |
+| `group open --name <group>` | Open every member URL (`--print` dry run, `--yes` skips the large-group prompt) |
 | `migrate` | Upgrade v1 shelf files to the v2 schema |
 | `gc` | Purge soft-deleted marks past the retention window |
 | `index rebuild` | Rebuild the derived search index |

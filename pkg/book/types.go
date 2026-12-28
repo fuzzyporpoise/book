@@ -464,6 +464,75 @@ func SplitTagLines(input string) []string {
 	return strings.Fields(input)
 }
 
+// TabGroupPrefix marks a tag as tab-group membership. Group membership is an
+// ordinary mark tag carrying this reserved prefix (for example
+// "group:research"); the group command layer is the only code that knows the
+// prefix, so storage can move to a first-class entity later without changing
+// the CLI surface.
+const TabGroupPrefix = "group:"
+
+// IsTabGroupTag reports whether tag carries the reserved group prefix.
+func IsTabGroupTag(tag string) bool {
+	return strings.HasPrefix(tag, TabGroupPrefix)
+}
+
+// TabGroupName returns the group name encoded in a group tag, or an empty
+// string when tag is not a group tag. A bare prefix with no name yields "".
+func TabGroupName(tag string) string {
+	if !IsTabGroupTag(tag) {
+		return ""
+	}
+	return strings.TrimPrefix(tag, TabGroupPrefix)
+}
+
+// TabGroupTag builds the group tag for name. An empty name yields "".
+func TabGroupTag(name string) string {
+	if name == "" {
+		return ""
+	}
+	return TabGroupPrefix + name
+}
+
+// TabGroupNames returns the distinct group names present in tags, sorted.
+// Non-group tags and the bare prefix are ignored.
+func TabGroupNames(tags []string) []string {
+	names := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		if name := TabGroupName(tag); name != "" {
+			names = append(names, name)
+		}
+	}
+	names = dedupUnique(names)
+	slices.Sort(names)
+	return names
+}
+
+// AddTabGroup returns tags with the group tag for name added, preserving order
+// and leaving every other tag intact. Adding an existing group is a no-op.
+func AddTabGroup(tags []string, name string) []string {
+	tag := TabGroupTag(name)
+	if tag == "" {
+		return tags
+	}
+	return MergeTags(tags, []string{tag})
+}
+
+// RemoveTabGroup returns tags with the group tag for name removed, leaving
+// every other tag intact (including other group tags).
+func RemoveTabGroup(tags []string, name string) []string {
+	tag := TabGroupTag(name)
+	if tag == "" {
+		return tags
+	}
+	return slices.DeleteFunc(slices.Clone(tags), func(t string) bool { return t == tag })
+}
+
+// StripTabGroups returns tags with every group tag removed, leaving ordinary
+// tags intact.
+func StripTabGroups(tags []string) []string {
+	return slices.DeleteFunc(slices.Clone(tags), IsTabGroupTag)
+}
+
 // ValidateURL checks that raw is a parseable, absolute URL suitable for a mark.
 func ValidateURL(raw string) error {
 	if _, err := url.ParseRequestURI(raw); err != nil {
