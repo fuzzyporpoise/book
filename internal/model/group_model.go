@@ -20,8 +20,6 @@ type groupModel struct {
 	config *theme.UIConfig
 	// groups is the sorted list of group names known at construction time.
 	groups []string
-	// members is the sorted list of mark titles in the selected group.
-	members []string
 	// memberIDs maps a mark title to its catalog ID for the selected group.
 	memberIDs map[string]string
 	// selectedGroup is the group chosen in the form.
